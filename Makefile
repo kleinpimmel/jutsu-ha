@@ -6,7 +6,7 @@ install:        ## the HA test harness and the panel's Chromium
 
 test:           ## unit, Home Assistant and panel tests
 	uv run pytest -q tests/unit tests/ha
-	uv run pytest -q -p no:pytest_homeassistant -p no:respx tests/panel
+	uv run pytest -q -p no:pytest_homeassistant tests/panel
 
 lint:
 	uv run ruff check . && uv run ruff format --check . && uv run python script/translations.py --check

@@ -37,3 +37,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # HA tests load custom integrations from <config dir>/custom_components: the repo root is the config dir.
 ha_test_config_dir = "."
+# respx's pytest plugin imports httpx at startup; if it loads before pytest-homeassistant (entry-point
+# order follows the file system, so it varies between machines), HA's httpx alias fails and every test
+# errors out. No test uses its respx_mock fixture: keep the plugin off.
+addopts = ["-p", "no:respx"]
