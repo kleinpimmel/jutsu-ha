@@ -75,7 +75,7 @@ class ArtworkResolver:
         self,
         store: ArtworkStore,
         *,
-        providers: HttpProviders | None = None,
+        providers: HttpProviders,
         provider_order: Sequence[str] = PROVIDERS,
         cache_days: int = 30,
         min_score: float = MIN_SCORE,
@@ -89,7 +89,7 @@ class ArtworkResolver:
         log: logging.Logger | None = None,
     ) -> None:
         self.store = store
-        self.providers = providers or HttpProviders()
+        self.providers = providers
         self.order = tuple(provider_order) or PROVIDERS
         self.ttl = timedelta(days=cache_days)
         self.min_score = min_score

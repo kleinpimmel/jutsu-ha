@@ -23,6 +23,7 @@ from custom_components.jutsu_tv.artwork.models import AnimeMeta, Artwork, Candid
 from custom_components.jutsu_tv.artwork.providers import (
     ANILIST_URL,
     KITSU_URL,
+    USER_AGENT,
     DiscoverQuery,
     clean_description,
     discover_request,
@@ -200,7 +201,10 @@ class Api:
         return step(request)
 
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+        # a shared client brings its owner's User-Agent: requests must still carry ours
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(self.handler), headers={"User-Agent": "someone-else/1.0"}
+        )
 
     def count(self, host: str) -> int:
         return sum(1 for r in self.requests if r.url.host == host)
@@ -250,6 +254,8 @@ async def test_anilist_request_shape_and_retry_on_429(api: Api, providers: HttpP
     body = json.loads(api.requests[0].content)
     assert body["variables"] == {"search": "One Piece", "perPage": 8} and "media(search:" in body["query"]
     assert api.requests[0].method == "POST"
+    assert api.requests[0].headers["User-Agent"] == USER_AGENT
+    assert api.requests[0].extensions["timeout"]["read"] == 15
 
 
 async def test_discover_pages_are_rate_limited_and_stop_when_the_last_page_is_reached(
@@ -304,6 +310,7 @@ async def test_kitsu_request_shape(api: Api, providers: HttpProviders) -> None:
     assert req.method == "GET" and req.url.host == "kitsu.io" and req.url.path == "/api/edge/anime"
     assert req.url.params["filter[text]"] == "One Piece" and req.url.params["page[limit]"] == "8"
     assert req.headers["Accept"] == "application/vnd.api+json"
+    assert req.headers["User-Agent"] == USER_AGENT and req.extensions["timeout"]["read"] == 15
     assert ANILIST_URL.startswith("https://") and KITSU_URL.startswith("https://")
 
 
@@ -313,6 +320,15 @@ async def test_providers_own_client_lifecycle() -> None:
     assert client is p.client() and not client.is_closed
     await p.close()
     assert client.is_closed
+
+
+async def test_providers_never_close_an_injected_client(api: Api) -> None:
+    client = api.client()
+    p = HttpProviders(client)
+    assert p.client() is client
+    await p.close()
+    assert not client.is_closed
+    await client.aclose()
 
 
 # --- resolver + cache ----------------------------------------------------------------------------------------------

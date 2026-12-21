@@ -15,6 +15,7 @@ TO_REDACT = {
     CONF_USERNAME,
     CONF_PASSWORD,
     CONF_CHAT_ID,
+    "unique_id",  # the account id
     "title",  # the config entry title is the (masked) login
     "cookies",
     "cookie",

@@ -42,9 +42,9 @@ def fake_jutsu(monkeypatch: pytest.MonkeyPatch, site: FakeTransport) -> Iterator
 
     real_artwork = runtime._build_artwork
 
-    def offline_artwork(cfg: Any, repo: Any, site_: Any, llm: Any = None) -> Any:
+    def offline_artwork(hass: Any, cfg: Any, repo: Any, site_: Any, llm: Any = None) -> Any:
         cfg.artwork.provider_order = ["jutsu"]
-        return real_artwork(cfg, repo, site_, llm)
+        return real_artwork(hass, cfg, repo, site_, llm)
 
     monkeypatch.setattr(runtime, "create_client", create)
     monkeypatch.setattr(runtime, "_build_artwork", offline_artwork)

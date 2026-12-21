@@ -314,7 +314,7 @@ class HttpProviders:
         sleep: Sleep = asyncio.sleep,
     ) -> None:
         self._client = client
-        self._own_client = client is None
+        self._lazy = client is None  # only a client built here is closed here
         self._timeout = timeout_s
         self._sleep = sleep
         self._max_retries = max_retries
@@ -328,13 +328,26 @@ class HttpProviders:
         }
 
     def client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=self._timeout, headers={"User-Agent": USER_AGENT})
-            self._own_client = True
+        """The injected client. Without one a client is built on first use, which loads an SSL context on the
+        calling thread: Home Assistant always passes its shared client, so only standalone use takes this path."""
+        if self._client is None:
+            self._client = httpx.AsyncClient()
         return self._client
 
+    def _post(self, url: str, **kw: Any) -> Awaitable[httpx.Response]:
+        return self.client().post(url, timeout=self._timeout, **self._with_agent(kw))
+
+    def _get(self, url: str, **kw: Any) -> Awaitable[httpx.Response]:
+        return self.client().get(url, timeout=self._timeout, **self._with_agent(kw))
+
+    @staticmethod
+    def _with_agent(kw: dict[str, Any]) -> dict[str, Any]:
+        """Per-request headers: a shared client carries its owner's User-Agent, not ours."""
+        return {**kw, "headers": {"User-Agent": USER_AGENT, **(kw.get("headers") or {})}}
+
     async def close(self) -> None:
-        if self._client is not None and self._own_client and not self._client.is_closed:
+        """Close only a client built here; an injected one (Home Assistant's shared client) stays open."""
+        if self._client is not None and self._lazy and not self._client.is_closed:
             await self._client.aclose()
 
     async def fetch(self, provider: str, query: str) -> list[Candidate]:
@@ -348,7 +361,7 @@ class HttpProviders:
         payload = {"query": ANILIST_QUERY, "variables": {"search": query, "perPage": PER_PAGE}}
         resp = await self._request(
             "anilist",
-            lambda: self.client().post(ANILIST_URL, json=payload, headers={"Accept": "application/json"}),
+            lambda: self._post(ANILIST_URL, json=payload, headers={"Accept": "application/json"}),
         )
         return parse_anilist(resp.json())
 
@@ -358,7 +371,7 @@ class HttpProviders:
         try:
             resp = await self._request(
                 "anilist",
-                lambda: self.client().post(ANILIST_URL, json=payload, headers={"Accept": "application/json"}),
+                lambda: self._post(ANILIST_URL, json=payload, headers={"Accept": "application/json"}),
             )
         except ProviderError as e:
             if "status 404" in str(e):  # AniList answers 404 for an id it does not have (any more)
@@ -379,7 +392,7 @@ class HttpProviders:
         payload = {"query": ANILIST_TITLES_QUERY, "variables": {"ids": wanted, "perPage": TITLES_PER_PAGE}}
         resp = await self._request(
             "anilist",
-            lambda: self.client().post(ANILIST_URL, json=payload, headers={"Accept": "application/json"}),
+            lambda: self._post(ANILIST_URL, json=payload, headers={"Accept": "application/json"}),
         )
         return {int(c.id): c for c in parse_anilist(resp.json()) if c.id.isdigit()}
 
@@ -393,7 +406,7 @@ class HttpProviders:
             try:
                 resp = await self._request(
                     "anilist",
-                    lambda payload=payload: self.client().post(
+                    lambda payload=payload: self._post(
                         ANILIST_URL, json=payload, headers={"Accept": "application/json"}
                     ),
                 )
@@ -417,9 +430,7 @@ class HttpProviders:
         params = {"filter[text]": query, "page[limit]": str(PER_PAGE)}
         resp = await self._request(
             "kitsu",
-            lambda: self.client().get(
-                KITSU_URL, params=params, headers={"Accept": "application/vnd.api+json"}
-            ),
+            lambda: self._get(KITSU_URL, params=params, headers={"Accept": "application/vnd.api+json"}),
         )
         return parse_kitsu(resp.json())
 

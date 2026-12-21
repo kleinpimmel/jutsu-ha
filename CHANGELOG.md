@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-21
+
+### Fixed
+- Artwork lookups use Home Assistant's shared HTTP client; no client (and no SSL context) is built on the event loop.
+- Diagnostics redact the account id (the config entry's unique id).
+- Poster and artwork routes serve image types only (SVG and non-images are refused) and send `X-Content-Type-Options: nosniff`.
+
 ## [0.3.4] - 2026-11-30
 
 ### Added

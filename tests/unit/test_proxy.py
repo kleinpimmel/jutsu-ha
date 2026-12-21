@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
+from urllib.parse import quote
 
 import aiohttp
 import pytest
@@ -88,10 +89,15 @@ class Upstream:
         self.poster_headers.append(dict(request.headers))
         return web.Response(body=b"\x89PNGfake", content_type="image/png")
 
+    async def typed(self, request: web.Request) -> web.Response:
+        # Set as a raw header: content_type= rejects a charset parameter.
+        return web.Response(body=b"<svg/>", headers={"Content-Type": request.query["ct"]})
+
     def app(self) -> web.Application:
         app = web.Application()
         app.add_routes(
             [
+                web.get("/typed", self.typed),
                 web.get("/v.mp4", self.video),
                 web.get("/flaky", self.flaky),
                 web.get("/moved", self.moved),
@@ -365,6 +371,7 @@ async def test_poster_is_proxied_and_cached(upstream, proxy_client) -> None:
     resp = await client.get("/poster/onepiece")
     assert resp.status == 200 and resp.headers["Content-Type"] == "image/png"
     assert await resp.read() == b"\x89PNGfake" and "max-age" in resp.headers["Cache-Control"]
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
     await client.get("/poster/onepiece")
     assert up.poster_hits == 1  # cached
     proxy.register_poster("onepiece", base + "p.png")  # same url keeps the cache
@@ -496,3 +503,52 @@ async def test_a_malformed_slug_is_not_looked_up() -> None:
         assert (await client.get("/artwork/Bad_Slug")).status == 404
     assert asked == []
     await proxy.close()
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        "image/svg+xml",
+        "image/SVG+XML",
+        "image/svg+xml; charset=utf-8",
+        "IMAGE/SVG+XML; charset=utf-8",
+        "text/html",
+        "application/octet-stream",
+    ],
+)
+async def test_poster_refuses_non_raster_upstream(upstream, proxy_client, content_type) -> None:
+    _, base = upstream
+    proxy, client = proxy_client
+    proxy.register_poster("onepiece", f"{base}typed?ct={quote(content_type)}")
+    resp = await client.get("/poster/onepiece")
+    assert resp.status == 502
+    # Refused by the type check, not by an upstream error.
+    assert "upstream is not an image" in await resp.text()
+
+
+async def test_poster_without_content_type_falls_back_to_jpeg(proxy_client) -> None:
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n\x89PNGfake")
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)  # aiohttp's own server always adds a type
+    port = server.sockets[0].getsockname()[1]
+    try:
+        proxy, client = proxy_client
+        proxy.register_poster("onepiece", f"http://127.0.0.1:{port}/p")
+        resp = await client.get("/poster/onepiece")
+        assert resp.status == 200 and resp.headers["Content-Type"] == "image/jpeg"
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+async def test_artwork_serves_other_image_types(upstream, proxy_client) -> None:
+    _, base = upstream
+    proxy, client = proxy_client
+    proxy.register_artwork("onepiece", f"{base}typed?ct=image/webp", None)
+    resp = await client.get("/artwork/onepiece?kind=cover")
+    assert resp.status == 200 and resp.headers["Content-Type"] == "image/webp"
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"

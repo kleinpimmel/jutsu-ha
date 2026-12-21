@@ -530,8 +530,13 @@ class StreamProxy:
                 async with session.get(entry.url, headers=headers) as upstream:
                     if upstream.status != 200:
                         raise web.HTTPBadGateway(text=f"upstream status {upstream.status}")
+                    content_type = (
+                        upstream.headers.get("Content-Type", "image/jpeg").split(";")[0].strip().lower()
+                    )
+                    if not _is_safe_image_type(content_type):
+                        raise web.HTTPBadGateway(text="upstream is not an image")
                     entry.body = await upstream.read()
-                    entry.content_type = upstream.headers.get("Content-Type", "image/jpeg").split(";")[0]
+                    entry.content_type = content_type
                     entry.fetched_at = now
             except (aiohttp.ClientError, TimeoutError) as e:
                 if entry.body is None:
@@ -539,8 +544,13 @@ class StreamProxy:
         return web.Response(
             body=entry.body,
             content_type=entry.content_type,
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"},
         )
+
+
+def _is_safe_image_type(content_type: str) -> bool:
+    """Served on Home Assistant's origin: image types only, SVG refused (it can carry script)."""
+    return content_type.startswith("image/") and content_type != "image/svg+xml"
 
 
 def _parse_content_range(value: str | None) -> tuple[int | None, str | None]:

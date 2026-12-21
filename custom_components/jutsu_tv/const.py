@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "jutsu_tv"
 NAME: Final = "Jutsu TV"
-VERSION: Final = "0.3.4"
+VERSION: Final = "0.3.5"
 
 PLATFORMS: Final = ("binary_sensor", "button", "media_player", "select", "sensor", "switch")
 

@@ -38,6 +38,8 @@ async def test_diagnostics_redacts_secrets(hass: HomeAssistant) -> None:
 
     assert data["entry"]["data"] == {"username": "**REDACTED**", "password": "**REDACTED**"}
     assert data["entry"]["title"] == "**REDACTED**"
+    assert data["entry"]["unique_id"] == "**REDACTED**"
+    assert entry.unique_id and entry.unique_id not in repr(data)
     assert data["health"]["last_error"] == "403 for <url>"
     assert data["hub"]["keys"] == ["library", "now_playing"]
     assert set(data["hub"]["sizes"]) == {"library", "now_playing"}

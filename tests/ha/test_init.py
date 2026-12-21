@@ -8,15 +8,18 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry, ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.httpx_client import get_async_client
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.jutsu_tv import runtime
+from custom_components.jutsu_tv.config import Config
 from custom_components.jutsu_tv.const import DOMAIN
 from custom_components.jutsu_tv.core.credentials import Credentials
 from custom_components.jutsu_tv.tracker.loop import Tracker
@@ -462,3 +465,10 @@ async def test_two_accounts_keep_their_own_folders_and_runtimes(hass: HomeAssist
     assert second.state is ConfigEntryState.LOADED
     assert hass.states.get("sensor.jutsu_tv_now_playing_2") is not None
     assert await hass.config_entries.async_unload(second.entry_id)
+
+
+async def test_artwork_providers_use_the_shared_http_client(hass: HomeAssistant) -> None:
+    resolver = runtime._build_artwork(hass, Config(), MagicMock(), MagicMock())
+    assert resolver.providers.client() is get_async_client(hass)
+    await resolver.providers.close()
+    assert not get_async_client(hass).is_closed

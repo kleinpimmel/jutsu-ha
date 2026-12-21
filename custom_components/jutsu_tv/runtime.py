@@ -25,8 +25,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.httpx_client import get_async_client
 
-from .artwork import ArtworkResolver
+from .artwork import ArtworkResolver, HttpProviders
 from .config import Config
 from .const import CONF_DLNA_UDN, CONF_KEY, CONF_PASSWORD, CONF_USERNAME
 from .core.alt_search import build_alt_search
@@ -343,7 +344,9 @@ def _poster_resolver(repo: Repo) -> Callable[[str], Awaitable[str | None]]:
     return resolve
 
 
-def _build_artwork(cfg: Config, repo: Repo, site: Site, llm: Any = None) -> ArtworkResolver:
+def _build_artwork(
+    hass: HomeAssistant, cfg: Config, repo: Repo, site: Site, llm: Any = None
+) -> ArtworkResolver:
     """AniList / Kitsu artwork with the SQLite cache. ``llm`` is the title resolver's: the last strategy of the AniList
     match asks it to pick among the candidates; ``enrich`` reads the anime page once for a title whose original name
     is unknown."""
@@ -363,6 +366,8 @@ def _build_artwork(cfg: Config, repo: Repo, site: Site, llm: Any = None) -> Artw
 
     return ArtworkResolver(
         repo,
+        # HA's shared client: nothing is built on the event loop
+        providers=HttpProviders(get_async_client(hass)),
         provider_order=cfg.artwork.provider_order,
         cache_days=cfg.artwork.cache_days,
         lookup=lookup,
@@ -441,7 +446,7 @@ def _assemble(
     sender = ChannelSender(hass, channels_from_subentries(channel_subentries(entry)))
     notifier = HubNotifier(hub, sender)
     title_llm = build_llm(replace(cfg.resolver, timeout_s=max(cfg.resolver.timeout_s, 20.0)), bridge)
-    artwork = _build_artwork(cfg, repo, site, title_llm)
+    artwork = _build_artwork(hass, cfg, repo, site, title_llm)
     proxy = StreamProxy(
         StreamRegistry(),
         poster_headers=site.stream_headers(),
